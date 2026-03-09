@@ -9,14 +9,14 @@ const SCALE_Y = RENDER_H / CANVAS_H;
 const GROUND_Y = CANVAS_H - 60;
 const GRAVITY = 0.45;
 const JUMP_FORCE = -14.5;
-const PLAYER_SPEED = 4.5;
+const PLAYER_SPEED = 5.2;
 const PUNCH_DURATION = 15;
 const PUNCH_RANGE = 50;
-const PUNCH_COOLDOWN = 24;
+const PUNCH_COOLDOWN = 37;
 const PUNCH_T_COST = 0.6;
-const DASH_SPEED = 18;
+const DASH_SPEED = 20;
 const DASH_DURATION = 14;
-const DASH_COOLDOWN = 75;
+const DASH_COOLDOWN = 70;
 const T_DECAY_RATE = 0.024;
 const IDLE_PENALTY = 0.015;
 const SPAWN_INTERVAL_BASE = 95;
@@ -24,11 +24,11 @@ const POWERUP_INTERVAL = 200;
 const TRANSFORM_DURATION = 360;
 
 const ENEMY_TYPES = {
-    soyboy: { w: 30, h: 40, hp: 1, speed: 1.8, color: "#b8e986", damage: 10, score: 10, atkInterval: 110 },
-    influencer: { w: 28, h: 38, hp: 1, speed: 2.5, color: "#e040fb", damage: 10, score: 15, atkInterval: 80 },
-    karen: { w: 35, h: 45, hp: 3, speed: 1.3, color: "#ff69b4", damage: 14, score: 20, atkInterval: 100, canBlock: true },
-    taxman: { w: 32, h: 50, hp: 4, speed: 1.0, color: "#4a4a4a", damage: 18, score: 30, atkInterval: 120 },
-    therapist: { w: 34, h: 46, hp: 5, speed: 0.65, color: "#80cbc4", damage: 6, score: 40, atkInterval: 70, tDrainAura: 0.06 },
+    soyboy: { w: 30, h: 40, hp: 1, speed: 2.1, color: "#b8e986", damage: 8, score: 10, atkInterval: 130 },
+    influencer: { w: 28, h: 38, hp: 1, speed: 2.9, color: "#e040fb", damage: 10, score: 15, atkInterval: 90 },
+    karen: { w: 35, h: 45, hp: 3, speed: 1.6, color: "#ff69b4", damage: 14, score: 20, atkInterval: 110, canBlock: true },
+    taxman: { w: 32, h: 50, hp: 4, speed: 1.2, color: "#4a4a4a", damage: 18, score: 30, atkInterval: 130 },
+    therapist: { w: 34, h: 46, hp: 5, speed: 0.8, color: "#80cbc4", damage: 6, score: 40, atkInterval: 80, tDrainAura: 0.06 },
 };
 
 const POWERUP_TYPES = {
@@ -149,7 +149,36 @@ function drawPlayer(ctx, player, testosterone, transformOverride) {
     ctx.strokeStyle = skinColor;
     ctx.lineWidth = lerp(3, 8, t);
     ctx.lineCap = "round";
-    if (player.punching > 0) {
+    if (player.punching > 0 && !player.onGround) {
+        // ─── AIR PUNCH: downward strike ───
+        const fistY = bodyH * 0.3 + armLen + 10;
+        ctx.beginPath(); ctx.moveTo(0, armY);
+        ctx.lineTo(0, fistY);
+        ctx.stroke();
+        ctx.fillStyle = skinColor;
+        ctx.beginPath(); ctx.arc(0, fistY + 3, lerp(3.5, 7, t), 0, Math.PI * 2); ctx.fill();
+        if (player.punching > PUNCH_DURATION - 5) {
+            ctx.strokeStyle = "rgba(255,200,0,0.8)";
+            ctx.lineWidth = 2;
+            for (let i = 0; i < 5; i++) {
+                const a = (i / 5) * Math.PI * 2 + Date.now() * 0.015;
+                ctx.beginPath();
+                ctx.moveTo(Math.cos(a) * 8, fistY + 3 + Math.sin(a) * 8);
+                ctx.lineTo(Math.cos(a) * 18, fistY + 3 + Math.sin(a) * 18);
+                ctx.stroke();
+            }
+        }
+        // Other arms relaxed
+        ctx.strokeStyle = skinColor;
+        ctx.lineWidth = lerp(3, 8, t);
+        ctx.beginPath(); ctx.moveTo(-bodyW * 0.4, armY);
+        ctx.lineTo(-bodyW * 0.5, armY + armLen * 0.5);
+        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(bodyW * 0.4, armY);
+        ctx.lineTo(bodyW * 0.5, armY + armLen * 0.5);
+        ctx.stroke();
+    } else if (player.punching > 0) {
+        // ─── GROUND PUNCH: forward strike ───
         ctx.beginPath(); ctx.moveTo(bodyW * 0.5, armY);
         ctx.lineTo(bodyW * 0.5 + armLen + 14, armY - 4);
         ctx.stroke();
@@ -683,9 +712,9 @@ function drawTitleScreen(ctx) {
         "",
         "🥩🏋💪🧊  BOOST testosterone",
         "🥛 Soy Milk & 🛋 Comfort Zones DRAIN you",
-        "📋 Therapists passively drain your T aura!",
-        "Karens can BLOCK punches — bait them out!",
-        "Standing still = extra T decay!",
+        "Each wave lasts 15s — new enemies each wave!",
+        "Karens BLOCK, Therapists drain your T aura!",
+        "Keep moving — standing still costs T!",
     ];
     ctx.fillStyle = "#aaa"; ctx.font = "13px 'Courier New',monospace";
     lines.forEach((l, i) => ctx.fillText(l, CANVAS_W / 2, 205 + i * 20));
@@ -703,7 +732,7 @@ const initState = () => ({
         punching: 0, punchCooldown: 0, dashing: 0, dashCooldown: 0,
         invincible: 0, hitFlash: 0, idleTimer: 0,
     },
-    testosterone: 92,
+    testosterone: 100,
     score: 0, combo: 0, comboTimer: 0,
     wave: 1, enemies: [], powerups: [], projectiles: [],
     particles: [], floatingTexts: [],
@@ -720,6 +749,9 @@ export function Testosterpwn() {
     const [screen, setScreen] = useState("title");
     const screenRef = useRef("title");
     const rafRef = useRef(null);
+    const lastTimeRef = useRef(0);
+    const accumRef = useRef(0);
+    const TICK_MS = 1000 / 60; // fixed 60fps tick rate
 
     const addParticles = useCallback((s, x, y, color, count, opts = {}) => {
         for (let i = 0; i < count; i++) {
@@ -736,27 +768,38 @@ export function Testosterpwn() {
 
     const spawnEnemy = useCallback((s) => {
         const w = s.wave;
-        const pool = w < 2 ? ["soyboy", "soyboy"]
-            : w < 3 ? ["soyboy", "soyboy", "influencer"]
-                : w < 5 ? ["soyboy", "influencer", "influencer", "karen"]
-                    : w < 7 ? ["soyboy", "influencer", "karen", "karen", "taxman"]
-                        : ["soyboy", "influencer", "karen", "taxman", "taxman", "therapist"];
+        // Granular enemy pool — new types introduced at specific waves
+        let pool;
+        if (w <= 1)      pool = ["soyboy"];
+        else if (w === 2) pool = ["soyboy", "soyboy", "influencer"];
+        else if (w === 3) pool = ["soyboy", "influencer", "influencer"];
+        else if (w === 4) pool = ["soyboy", "influencer", "karen"];
+        else if (w === 5) pool = ["soyboy", "influencer", "karen", "karen"];
+        else if (w === 6) pool = ["influencer", "karen", "karen", "taxman"];
+        else if (w === 7) pool = ["influencer", "karen", "taxman", "taxman"];
+        else if (w === 8) pool = ["karen", "taxman", "taxman", "therapist"];
+        else              pool = ["influencer", "karen", "taxman", "taxman", "therapist", "therapist"];
         const type = pool[randInt(0, pool.length - 1)];
         const def = ENEMY_TYPES[type];
         const right = Math.random() > 0.35;
+        // HP and speed scale gently at first, steeper later
+        const hpBonus = w <= 2 ? 0 : Math.floor((w - 2) / 3);
+        const spdBonus = w <= 1 ? 0 : (w - 1) * 0.06 + rand(0, 0.15);
         s.enemies.push({
             type, x: right ? CANVAS_W + 30 : -30,
             y: GROUND_Y - def.h / 2,
-            w: def.w + Math.floor(w / 6) * 2, h: def.h,
-            hp: def.hp + Math.floor(w / 4),
-            speed: def.speed + w * 0.05 + rand(0, 0.2),
-            flash: 0, attackTimer: randInt(0, 40),
+            w: def.w + Math.floor(w / 8) * 2, h: def.h,
+            hp: def.hp + hpBonus,
+            speed: def.speed + spdBonus,
+            flash: 0, attackTimer: randInt(0, 50),
             dir: right ? -1 : 1, blocking: false, blockTimer: 0,
         });
     }, []);
 
     const startGame = useCallback(() => {
         stateRef.current = initState();
+        lastTimeRef.current = 0;
+        accumRef.current = 0;
         screenRef.current = "game";
         setScreen("game");
     }, []);
@@ -777,16 +820,26 @@ export function Testosterpwn() {
         window.addEventListener("keyup", ku);
         canvas.addEventListener("click", click);
 
-        const loop = () => {
+        const loop = (timestamp) => {
+            // ─── FIXED TIMESTEP ───
+            if (lastTimeRef.current === 0) lastTimeRef.current = timestamp;
+            const delta = Math.min(timestamp - lastTimeRef.current, 100); // cap to avoid spiral after tab switch
+            lastTimeRef.current = timestamp;
+            accumRef.current += delta;
+
             const s = stateRef.current;
             const k = keysRef.current;
 
+            // Title & gameover: just draw, no tick needed
             if (screenRef.current === "title") { ctx.save(); ctx.scale(SCALE_X, SCALE_Y); drawTitleScreen(ctx); ctx.restore(); rafRef.current = requestAnimationFrame(loop); return; }
             if (screenRef.current === "gameover") { ctx.save(); ctx.scale(SCALE_X, SCALE_Y); drawGameOver(ctx, s.score, s.wave, s.gameTime); ctx.restore(); rafRef.current = requestAnimationFrame(loop); return; }
 
-            // ─── TRANSFORMATION CUTSCENE ───
+            // ─── TRANSFORMATION CUTSCENE (fixed tick) ───
             if (s.transforming) {
-                s.transformFrame++;
+                while (accumRef.current >= TICK_MS) {
+                    s.transformFrame++;
+                    accumRef.current -= TICK_MS;
+                }
                 ctx.save();
                 ctx.scale(SCALE_X, SCALE_Y);
                 const done = drawTransformation(ctx, s.player, s.transformFrame, s.scrollX, s.wave);
@@ -799,256 +852,275 @@ export function Testosterpwn() {
                 return;
             }
 
-            // ─── GAME UPDATE ───
-            s.gameTime++;
-            const p = s.player;
+            // ─── GAME UPDATE (fixed 60fps ticks) ───
+            while (accumRef.current >= TICK_MS) {
+                accumRef.current -= TICK_MS;
+                s.gameTime++;
+                const p = s.player;
 
-            let mx = 0;
-            if (k["a"] || k["arrowleft"]) mx -= 1;
-            if (k["d"] || k["arrowright"]) mx += 1;
+                let mx = 0;
+                if (k["a"] || k["arrowleft"]) mx -= 1;
+                if (k["d"] || k["arrowright"]) mx += 1;
 
-            // Idle penalty
-            if (mx === 0 && p.onGround && p.dashing <= 0) {
-                p.idleTimer++;
-                if (p.idleTimer > 40) s.testosterone = Math.max(0, s.testosterone - IDLE_PENALTY * (1 + s.wave * 0.03));
-            } else { p.idleTimer = 0; }
+                // Idle penalty
+                if (mx === 0 && p.onGround && p.dashing <= 0) {
+                    p.idleTimer++;
+                    if (p.idleTimer > 40) s.testosterone = Math.max(0, s.testosterone - IDLE_PENALTY * (0.3 + s.wave * 0.12));
+                } else { p.idleTimer = 0; }
 
-            if (p.dashing > 0) {
-                p.x += (p.facingRight ? 1 : -1) * DASH_SPEED;
-                p.dashing--;
-                p.invincible = Math.max(p.invincible, 2);
-            } else {
-                p.vx = mx * PLAYER_SPEED * (s.testosterone / 100 * 0.5 + 0.5);
-                p.x += p.vx;
-            }
-            if (mx !== 0) p.facingRight = mx > 0;
+                if (p.dashing > 0) {
+                    p.x += (p.facingRight ? 1 : -1) * DASH_SPEED;
+                    p.dashing--;
+                    p.invincible = Math.max(p.invincible, 2);
+                } else {
+                    p.vx = mx * PLAYER_SPEED * (s.testosterone / 100 * 0.5 + 0.5);
+                    p.x += p.vx;
+                }
+                if (mx !== 0) p.facingRight = mx > 0;
 
-            if ((k["w"] || k["arrowup"]) && p.onGround) {
-                p.vy = JUMP_FORCE * (0.72 + s.testosterone / 100 * 0.28);
-                p.onGround = false;
-            }
-            p.vy += GRAVITY;
-            p.y += p.vy;
-            if (p.y >= GROUND_Y - 10) { p.y = GROUND_Y - 10; p.vy = 0; p.onGround = true; }
-            p.x = clamp(p.x, 20, CANVAS_W - 20);
+                if ((k["w"] || k["arrowup"]) && p.onGround) {
+                    p.vy = JUMP_FORCE * (0.72 + s.testosterone / 100 * 0.28);
+                    p.onGround = false;
+                }
+                p.vy += GRAVITY;
+                p.y += p.vy;
+                if (p.y >= GROUND_Y - 10) { p.y = GROUND_Y - 10; p.vy = 0; p.onGround = true; }
+                p.x = clamp(p.x, 20, CANVAS_W - 20);
 
-            // Punch with cooldown and T cost
-            if (p.punchCooldown > 0) p.punchCooldown--;
-            if (k[" "] && p.punching <= 0 && p.punchCooldown <= 0) {
-                p.punching = PUNCH_DURATION;
-                p.punchCooldown = PUNCH_COOLDOWN;
-                s.testosterone = Math.max(0, s.testosterone - PUNCH_T_COST);
-            }
-            if (p.punching > 0) p.punching--;
+                // Punch with cooldown and T cost
+                if (p.punchCooldown > 0) p.punchCooldown--;
+                if (k[" "] && p.punching <= 0 && p.punchCooldown <= 0) {
+                    p.punching = PUNCH_DURATION;
+                    p.punchCooldown = PUNCH_COOLDOWN;
+                    s.testosterone = Math.max(0, s.testosterone - PUNCH_T_COST);
+                }
+                if (p.punching > 0) p.punching--;
 
-            // Dash
-            if (p.dashCooldown > 0) p.dashCooldown--;
-            if ((k["shift"] || k["ShiftLeft"] || k["ShiftRight"]) && p.dashCooldown <= 0 && p.dashing <= 0) {
-                p.dashing = DASH_DURATION;
-                p.dashCooldown = DASH_COOLDOWN;
-                addParticles(s, p.x, p.y, "#4fc3f7", 8, { vx: p.facingRight ? -3 : 3 });
-            }
-            if (p.invincible > 0) p.invincible--;
-            if (p.hitFlash > 0) p.hitFlash--;
+                // Dash
+                if (p.dashCooldown > 0) p.dashCooldown--;
+                if ((k["shift"] || k["ShiftLeft"] || k["ShiftRight"]) && p.dashCooldown <= 0 && p.dashing <= 0) {
+                    p.dashing = DASH_DURATION;
+                    p.dashCooldown = DASH_COOLDOWN;
+                    addParticles(s, p.x, p.y, "#4fc3f7", 8, { vx: p.facingRight ? -3 : 3 });
+                }
+                if (p.invincible > 0) p.invincible--;
+                if (p.hitFlash > 0) p.hitFlash--;
 
-            // T decay
-            s.testosterone = Math.max(0, s.testosterone - T_DECAY_RATE * (1 + s.wave * 0.08));
+                // T decay — very gentle wave 1, ramps up
+                const decayMult = 0.3 + Math.min(s.wave * 0.15, 2.0);
+                s.testosterone = Math.max(0, s.testosterone - T_DECAY_RATE * decayMult);
 
-            // Combo
-            if (s.comboTimer > 0) { s.comboTimer--; if (s.comboTimer <= 0) s.combo = 0; }
+                // Combo
+                if (s.comboTimer > 0) { s.comboTimer--; if (s.comboTimer <= 0) s.combo = 0; }
 
-            // Spawning
-            s.spawnTimer++;
-            const spawnRate = Math.max(30, SPAWN_INTERVAL_BASE - s.wave * 5);
-            if (s.spawnTimer >= spawnRate) {
-                s.spawnTimer = 0;
-                const count = 1 + Math.floor(s.wave / 4);
-                for (let i = 0; i < count; i++) spawnEnemy(s);
-            }
-
-            s.powerupTimer++;
-            if (s.powerupTimer >= POWERUP_INTERVAL) {
-                s.powerupTimer = 0;
-                const types = Object.keys(POWERUP_TYPES);
-                const type = types[randInt(0, types.length - 1)];
-                const def = POWERUP_TYPES[type];
-                s.powerups.push({ type, x: rand(60, CANVAS_W - 60), y: GROUND_Y - def.h / 2 - 5, w: def.w, h: def.h });
-            }
-            s.debuffTimer++;
-            if (s.debuffTimer >= 240) {
-                s.debuffTimer = 0;
-                const types = Object.keys(DEBUFF_TYPES);
-                const type = types[randInt(0, types.length - 1)];
-                const def = DEBUFF_TYPES[type];
-                s.powerups.push({
-                    type, x: rand(80, CANVAS_W - 80),
-                    y: def.isZone ? GROUND_Y - 10 : GROUND_Y - def.h / 2 - 5,
-                    w: def.w, h: def.h, isDebuff: true, lifetime: def.isZone ? 350 : 500,
-                });
-            }
-
-            // Waves
-            s.waveTimer++;
-            if (s.waveTimer >= 650) {
-                s.waveTimer = 0;
-                s.wave++;
-                addParticles(s, CANVAS_W / 2, 60, "#ff6d00", 20, { vy: 2, maxSize: 6 });
-                addText(s, CANVAS_W / 2, 80, `WAVE ${s.wave}`, "#ff6d00", 28);
-            }
-
-            // ─── ENEMY UPDATE ───
-            s.enemies.forEach((e) => {
-                const def = ENEMY_TYPES[e.type];
-                const dx = p.x - e.x;
-                const dist = Math.abs(dx);
-
-                // Karen blocking
-                if (def.canBlock) {
-                    if (dist < 80 && dist > 35) {
-                        e.blockTimer++;
-                        e.blocking = e.blockTimer > 20 && e.blockTimer < 60;
-                    } else {
-                        e.blockTimer = 0;
-                        e.blocking = false;
-                    }
+                // Spawning — wave 1 very sparse, ramps up
+                s.spawnTimer++;
+                const spawnRate = Math.max(25, Math.floor(140 - s.wave * 10));
+                if (s.spawnTimer >= spawnRate) {
+                    s.spawnTimer = 0;
+                    const count = s.wave <= 2 ? 1 : s.wave <= 5 ? 1 + Math.floor((s.wave - 2) / 2) : 2 + Math.floor(s.wave / 5);
+                    for (let i = 0; i < count; i++) spawnEnemy(s);
                 }
 
-                const targetX = e.type === "therapist" ? p.x + (e.x > p.x ? 70 : -70) : p.x;
-                e.x += Math.sign(targetX - e.x) * e.speed;
-                if (e.flash > 0) e.flash--;
-
-                // Therapist aura
-                if (def.tDrainAura && Math.hypot(p.x - e.x, p.y - e.y) < 90) {
-                    s.testosterone = Math.max(0, s.testosterone - def.tDrainAura);
-                    if (s.gameTime % 40 === 0) addText(s, p.x, p.y - 50, "Feeling vulnerable...", "#80cbc4", 11);
+                s.powerupTimer++;
+                const powerupRate = s.wave <= 2 ? 150 : Math.max(180, POWERUP_INTERVAL - s.wave * 3);
+                if (s.powerupTimer >= powerupRate) {
+                    s.powerupTimer = 0;
+                    const types = Object.keys(POWERUP_TYPES);
+                    const type = types[randInt(0, types.length - 1)];
+                    const def = POWERUP_TYPES[type];
+                    s.powerups.push({ type, x: rand(60, CANVAS_W - 60), y: GROUND_Y - def.h / 2 - 5, w: def.w, h: def.h });
                 }
-
-                // Attacks
-                e.attackTimer++;
-                const atkInt = Math.max(40, def.atkInterval - s.wave * 1.5);
-                if (e.attackTimer >= atkInt && dist < 350) {
-                    e.attackTimer = 0;
-                    const emoji = e.type === "karen" ? "📢" : e.type === "taxman" ? "💰" : e.type === "influencer" ? "📱" : e.type === "therapist" ? "💭" : "🥬";
-                    const spd = 3.2 + s.wave * 0.1;
-                    s.projectiles.push({
-                        x: e.x, y: e.y - e.h * 0.3,
-                        vx: Math.sign(dx) * spd, vy: rand(-1.5, -0.3),
-                        r: 6, damage: def.damage * 0.5 + s.wave * 0.2,
-                        fromPlayer: false, emoji,
+                s.debuffTimer++;
+                const debuffRate = Math.max(160, 350 - s.wave * 15);
+                if (s.wave >= 3 && s.debuffTimer >= debuffRate) {
+                    s.debuffTimer = 0;
+                    const types = Object.keys(DEBUFF_TYPES);
+                    const type = types[randInt(0, types.length - 1)];
+                    const def = DEBUFF_TYPES[type];
+                    s.powerups.push({
+                        type, x: rand(80, CANVAS_W - 80),
+                        y: def.isZone ? GROUND_Y - 10 : GROUND_Y - def.h / 2 - 5,
+                        w: def.w, h: def.h, isDebuff: true, lifetime: def.isZone ? 350 : 500,
                     });
-                    // Burst fire in later waves
-                    if ((e.type === "karen" || e.type === "taxman") && s.wave > 6) {
+                }
+
+                // Waves — 15 seconds each (900 ticks at 60fps)
+                s.waveTimer++;
+                if (s.waveTimer >= 900) {
+                    s.waveTimer = 0;
+                    s.wave++;
+                    addParticles(s, CANVAS_W / 2, 60, "#ff6d00", 20, { vy: 2, maxSize: 6 });
+                    addText(s, CANVAS_W / 2, 80, `WAVE ${s.wave}`, "#ff6d00", 28);
+                }
+
+                // ─── ENEMY UPDATE ───
+                s.enemies.forEach((e) => {
+                    const def = ENEMY_TYPES[e.type];
+                    const dx = p.x - e.x;
+                    const dist = Math.abs(dx);
+
+                    // Karen blocking
+                    if (def.canBlock) {
+                        if (dist < 80 && dist > 35) {
+                            e.blockTimer++;
+                            e.blocking = e.blockTimer > 20 && e.blockTimer < 60;
+                        } else {
+                            e.blockTimer = 0;
+                            e.blocking = false;
+                        }
+                    }
+
+                    const targetX = e.type === "therapist" ? p.x + (e.x > p.x ? 70 : -70) : p.x;
+                    e.x += Math.sign(targetX - e.x) * e.speed;
+                    if (e.flash > 0) e.flash--;
+
+                    // Therapist aura
+                    if (def.tDrainAura && Math.hypot(p.x - e.x, p.y - e.y) < 90) {
+                        const auraDrain = def.tDrainAura * Math.min(0.5 + s.wave * 0.1, 1.5);
+                        s.testosterone = Math.max(0, s.testosterone - auraDrain);
+                        if (s.gameTime % 40 === 0) addText(s, p.x, p.y - 50, "Feeling vulnerable...", "#80cbc4", 11);
+                    }
+
+                    // Attacks — very slow early, ramps up
+                    e.attackTimer++;
+                    const atkSpeedUp = Math.min(s.wave * 2.5, 50);
+                    const atkInt = Math.max(35, def.atkInterval - atkSpeedUp);
+                    if (e.attackTimer >= atkInt && dist < 350) {
+                        e.attackTimer = 0;
+                        const emoji = e.type === "karen" ? "📢" : e.type === "taxman" ? "💰" : e.type === "influencer" ? "📱" : e.type === "therapist" ? "💭" : "🥬";
+                        const spd = 2.5 + Math.min(s.wave * 0.15, 2.0);
                         s.projectiles.push({
                             x: e.x, y: e.y - e.h * 0.3,
-                            vx: Math.sign(dx) * spd * 0.7, vy: rand(-2.5, -0.5),
-                            r: 5, damage: def.damage * 0.4,
+                            vx: Math.sign(dx) * spd, vy: rand(-1.5, -0.3),
+                            r: 6, damage: def.damage * 0.4 + Math.min(s.wave * 0.25, 4),
                             fromPlayer: false, emoji,
                         });
+                        // Burst fire in later waves
+                        if ((e.type === "karen" || e.type === "taxman") && s.wave >= 7) {
+                            s.projectiles.push({
+                                x: e.x, y: e.y - e.h * 0.3,
+                                vx: Math.sign(dx) * spd * 0.7, vy: rand(-2.5, -0.5),
+                                r: 5, damage: def.damage * 0.4,
+                                fromPlayer: false, emoji,
+                            });
+                        }
                     }
-                }
 
-                // Contact damage
-                if (Math.hypot(p.x - e.x, p.y - e.y) < 32 && p.invincible <= 0 && p.dashing <= 0) {
-                    const dmg = def.damage * 0.35 + s.wave * 0.15;
-                    s.testosterone = Math.max(0, s.testosterone - dmg);
-                    p.invincible = 30; p.hitFlash = 15; s.screenShake = 8;
-                    addParticles(s, p.x, p.y, "#ff1744", 6);
-                    addText(s, p.x, p.y - 40, `-${Math.floor(dmg)}T`, "#ff1744", 16);
-                }
+                    // Contact damage
+                    if (Math.hypot(p.x - e.x, p.y - e.y) < 32 && p.invincible <= 0 && p.dashing <= 0) {
+                        const dmg = def.damage * 0.25 + Math.min(s.wave * 0.25, 3.5);
+                        s.testosterone = Math.max(0, s.testosterone - dmg);
+                        p.invincible = 30; p.hitFlash = 15; s.screenShake = 8;
+                        addParticles(s, p.x, p.y, "#ff1744", 6);
+                        addText(s, p.x, p.y - 40, `-${Math.floor(dmg)}T`, "#ff1744", 16);
+                    }
 
-                // Punch hit
-                if (p.punching > PUNCH_DURATION - 5 && p.punching <= PUNCH_DURATION) {
-                    const punchX = p.x + (p.facingRight ? 1 : -1) * PUNCH_RANGE;
-                    if (Math.hypot(punchX - e.x, p.y - e.y) < 42) {
-                        if (e.blocking) {
-                            s.screenShake = 6;
-                            addParticles(s, e.x, e.y, "#ffffff", 4);
-                            addText(s, e.x, e.y - 35, "BLOCKED!", "#ffeb3b", 14);
-                            s.testosterone = Math.max(0, s.testosterone - 3);
-                            addText(s, p.x, p.y - 50, "-3T", "#ff1744", 12);
+                    // Punch hit — ground: forward, air: downward
+                    if (p.punching > PUNCH_DURATION - 5 && p.punching <= PUNCH_DURATION) {
+                        let punchHit = false;
+                        if (p.onGround) {
+                            // Ground punch: horizontal in front
+                            const punchX = p.x + (p.facingRight ? 1 : -1) * PUNCH_RANGE;
+                            punchHit = Math.hypot(punchX - e.x, p.y - e.y) < 42;
                         } else {
-                            e.hp--;
-                            e.flash = 8;
-                            e.x += (p.facingRight ? 1 : -1) * 18;
-                            s.screenShake = 4;
-                            addParticles(s, e.x, e.y, "#ffeb3b", 5);
-                            if (e.hp <= 0) {
-                                s.combo++;
-                                s.comboTimer = 90;
-                                const pts = def.score * s.combo;
-                                s.score += pts;
-                                const tGain = Math.min(2.5 + s.combo * 0.6, 10);
-                                s.testosterone = Math.min(100, s.testosterone + tGain);
-                                addParticles(s, e.x, e.y, def.color, 12, { maxSize: 5 });
-                                addText(s, e.x, e.y - 30, `+${pts}`, "#4caf50", 16);
-                                addText(s, e.x, e.y - 50, `+${tGain.toFixed(0)}T`, "#ff6d00", 13);
+                            // Air punch: directly below player
+                            const punchY = p.y + 45;
+                            punchHit = Math.abs(p.x - e.x) < 30 && Math.abs(punchY - e.y) < 40;
+                        }
+                        if (punchHit) {
+                            if (e.blocking) {
+                                s.screenShake = 6;
+                                addParticles(s, e.x, e.y, "#ffffff", 4);
+                                addText(s, e.x, e.y - 35, "BLOCKED!", "#ffeb3b", 14);
+                                s.testosterone = Math.max(0, s.testosterone - 3);
+                                addText(s, p.x, p.y - 50, "-3T", "#ff1744", 12);
+                            } else {
+                                e.hp--;
+                                e.flash = 8;
+                                e.x += (p.facingRight ? 1 : -1) * 18;
+                                s.screenShake = 4;
+                                addParticles(s, e.x, e.y, "#ffeb3b", 5);
+                                if (e.hp <= 0) {
+                                    s.combo++;
+                                    s.comboTimer = 90;
+                                    const pts = def.score * s.combo;
+                                    s.score += pts;
+                                    const tGain = Math.min(2.5 + s.combo * 0.6, 10);
+                                    s.testosterone = Math.min(100, s.testosterone + tGain);
+                                    addParticles(s, e.x, e.y, def.color, 12, { maxSize: 5 });
+                                    addText(s, e.x, e.y - 30, `+${pts}`, "#4caf50", 16);
+                                    addText(s, e.x, e.y - 50, `+${tGain.toFixed(0)}T`, "#ff6d00", 13);
+                                }
                             }
                         }
                     }
-                }
-            });
-            s.enemies = s.enemies.filter((e) => e.hp > 0 && e.x > -100 && e.x < CANVAS_W + 100);
+                });
+                s.enemies = s.enemies.filter((e) => e.hp > 0 && e.x > -100 && e.x < CANVAS_W + 100);
 
-            // Projectiles
-            s.projectiles.forEach((pr) => {
-                pr.x += pr.vx; pr.y += pr.vy; pr.vy += 0.04;
-                if (!pr.fromPlayer) {
-                    if (Math.hypot(p.x - pr.x, p.y - pr.y) < 18 && p.invincible <= 0 && p.dashing <= 0) {
-                        const dmg = pr.damage || 5;
-                        s.testosterone = Math.max(0, s.testosterone - dmg);
-                        p.invincible = 20; p.hitFlash = 10; pr.dead = true; s.screenShake = 5;
-                        addParticles(s, pr.x, pr.y, "#aa00ff", 4);
-                        addText(s, p.x, p.y - 40, `-${Math.floor(dmg)}T`, "#ff1744", 14);
+                // Projectiles
+                s.projectiles.forEach((pr) => {
+                    pr.x += pr.vx; pr.y += pr.vy; pr.vy += 0.04;
+                    if (!pr.fromPlayer) {
+                        if (Math.hypot(p.x - pr.x, p.y - pr.y) < 18 && p.invincible <= 0 && p.dashing <= 0) {
+                            const dmg = pr.damage || 5;
+                            s.testosterone = Math.max(0, s.testosterone - dmg);
+                            p.invincible = 20; p.hitFlash = 10; pr.dead = true; s.screenShake = 5;
+                            addParticles(s, pr.x, pr.y, "#aa00ff", 4);
+                            addText(s, p.x, p.y - 40, `-${Math.floor(dmg)}T`, "#ff1744", 14);
+                        }
                     }
-                }
-            });
-            s.projectiles = s.projectiles.filter((pr) => !pr.dead && pr.x > -50 && pr.x < CANVAS_W + 50 && pr.y < CANVAS_H + 50);
+                });
+                s.projectiles = s.projectiles.filter((pr) => !pr.dead && pr.x > -50 && pr.x < CANVAS_W + 50 && pr.y < CANVAS_H + 50);
 
-            // Powerups
-            s.powerups.forEach((pw) => {
-                if (pw.lifetime !== undefined) { pw.lifetime--; if (pw.lifetime <= 0) pw.dead = true; }
-                const def = { ...POWERUP_TYPES, ...DEBUFF_TYPES }[pw.type];
-                if (!def) return;
-                if (def.isZone) {
-                    if (Math.hypot(p.x - pw.x, p.y - pw.y) < def.w + 15) {
-                        s.testosterone = Math.max(0, s.testosterone - def.tDrain);
-                        if (s.gameTime % 35 === 0) addText(s, p.x, p.y - 50, "Too comfy...", "#f48fb1", 11);
+                // Powerups
+                s.powerups.forEach((pw) => {
+                    if (pw.lifetime !== undefined) { pw.lifetime--; if (pw.lifetime <= 0) pw.dead = true; }
+                    const def = { ...POWERUP_TYPES, ...DEBUFF_TYPES }[pw.type];
+                    if (!def) return;
+                    if (def.isZone) {
+                        if (Math.hypot(p.x - pw.x, p.y - pw.y) < def.w + 15) {
+                            s.testosterone = Math.max(0, s.testosterone - def.tDrain);
+                            if (s.gameTime % 35 === 0) addText(s, p.x, p.y - 50, "Too comfy...", "#f48fb1", 11);
+                        }
+                    } else if (Math.hypot(p.x - pw.x, p.y - pw.y) < 24) {
+                        if (pw.isDebuff) {
+                            s.testosterone = Math.max(0, s.testosterone - def.tDrain);
+                            addParticles(s, pw.x, pw.y, "#fff176", 6);
+                            addText(s, pw.x, pw.y - 30, `-${def.tDrain}T`, "#ff9800", 14);
+                            s.screenShake = 3;
+                        } else {
+                            s.testosterone = Math.min(100, s.testosterone + def.tBoost);
+                            addParticles(s, pw.x, pw.y, "#4caf50", 8, { maxSize: 5 });
+                            addText(s, pw.x, pw.y - 30, `+${def.tBoost}T`, "#4caf50", 16);
+                            s.score += 5;
+                        }
+                        pw.dead = true;
                     }
-                } else if (Math.hypot(p.x - pw.x, p.y - pw.y) < 24) {
-                    if (pw.isDebuff) {
-                        s.testosterone = Math.max(0, s.testosterone - def.tDrain);
-                        addParticles(s, pw.x, pw.y, "#fff176", 6);
-                        addText(s, pw.x, pw.y - 30, `-${def.tDrain}T`, "#ff9800", 14);
-                        s.screenShake = 3;
-                    } else {
-                        s.testosterone = Math.min(100, s.testosterone + def.tBoost);
-                        addParticles(s, pw.x, pw.y, "#4caf50", 8, { maxSize: 5 });
-                        addText(s, pw.x, pw.y - 30, `+${def.tBoost}T`, "#4caf50", 16);
-                        s.score += 5;
-                    }
-                    pw.dead = true;
+                });
+                s.powerups = s.powerups.filter((pw) => !pw.dead);
+
+                // Particles & texts
+                s.particles.forEach((pt) => { pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.05; pt.life -= pt.decay; });
+                s.particles = s.particles.filter((pt) => pt.life > 0);
+                s.floatingTexts.forEach((ft) => { ft.y += ft.vy; ft.life -= 0.018; });
+                s.floatingTexts = s.floatingTexts.filter((ft) => ft.life > 0);
+
+                s.scrollX += 0.5 + s.wave * 0.1;
+                if (s.screenShake > 0) s.screenShake *= 0.85;
+                if (s.screenShake < 0.5) s.screenShake = 0;
+
+                // ─── TRANSFORMATION TRIGGER ───
+                if (s.testosterone <= 0 && !s.transforming && !s.gameOver) {
+                    s.transforming = true;
+                    s.transformFrame = 0;
+                    s.gameOver = true;
                 }
-            });
-            s.powerups = s.powerups.filter((pw) => !pw.dead);
 
-            // Particles & texts
-            s.particles.forEach((pt) => { pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.05; pt.life -= pt.decay; });
-            s.particles = s.particles.filter((pt) => pt.life > 0);
-            s.floatingTexts.forEach((ft) => { ft.y += ft.vy; ft.life -= 0.018; });
-            s.floatingTexts = s.floatingTexts.filter((ft) => ft.life > 0);
+            } // ─── END FIXED TICK ───
 
-            s.scrollX += 0.5 + s.wave * 0.1;
-            if (s.screenShake > 0) s.screenShake *= 0.85;
-            if (s.screenShake < 0.5) s.screenShake = 0;
-
-            // ─── TRANSFORMATION TRIGGER ───
-            if (s.testosterone <= 0 && !s.transforming && !s.gameOver) {
-                s.transforming = true;
-                s.transformFrame = 0;
-                s.gameOver = true;
-            }
-
-            // ─── DRAW ───
+            // ─── DRAW (once per rAF) ───
+            const p = s.player;
             ctx.save();
             ctx.scale(SCALE_X, SCALE_Y);
             if (s.screenShake > 0) ctx.translate(rand(-s.screenShake, s.screenShake), rand(-s.screenShake, s.screenShake));
